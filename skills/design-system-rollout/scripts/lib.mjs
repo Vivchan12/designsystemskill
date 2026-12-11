@@ -140,10 +140,14 @@ export async function loadModule(cfg, file) {
     let src = readFileSync(abs, 'utf8');
     if (/\.tsx?$/.test(file)) {
       const mod = await import('node:module');
-      if (mod.stripTypeScriptTypes) src = mod.stripTypeScriptTypes(src, { mode: 'transform' });
-      else {
-        let ts; try { ts = req('typescript'); } catch { throw new Error(`${file} is TypeScript: use Node 22.13 or later, or install typescript or esbuild in the project.`); }
-        src = ts.transpileModule(src, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2020 } }).outputText;
+      // Node 22.13 to 25 can transform (enums, namespaces); Node 26 only strips types. 11 Dec 2026.
+      let done = false;
+      if (mod.stripTypeScriptTypes) { try { src = mod.stripTypeScriptTypes(src, { mode: 'transform' }); done = true; } catch {} }
+      if (!done) {
+        let ts; try { ts = req('typescript'); } catch {}
+        if (ts) src = ts.transpileModule(src, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2020 } }).outputText;
+        else if (mod.stripTypeScriptTypes) src = mod.stripTypeScriptTypes(src, { mode: 'strip' });
+        else throw new Error(`${file} is TypeScript: use Node 22.13 or later, or install typescript or esbuild in the project.`);
       }
     }
     // Every import becomes the stand-in.
